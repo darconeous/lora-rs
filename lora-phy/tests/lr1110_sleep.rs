@@ -227,3 +227,55 @@ fn lora_restores_rx_after_repeated_cold_and_warm_sleep() {
         );
     }
 }
+
+/// The parameters are in units of 15.625 µs, and the radio counts steps of
+/// 1/32768 s: 1441 units are 22.516 ms, or 738 steps, and 1319 are 20.609 ms,
+/// or 675. The last byte asks for reception, not CAD.
+#[test]
+fn duty_cycled_rx_is_programmed_in_rtc_steps() {
+    let duty_cycle = |rx_time, sleep_time| {
+        let chip = Rc::new(RefCell::new(Chip::default()));
+        let mut radio = fixture(chip.clone());
+        ready(radio.do_rx(RxMode::DutyCycle(DutyCycleParams { rx_time, sleep_time }))).unwrap();
+        let chip = chip.borrow();
+        chip.events
+            .iter()
+            .find_map(|e| match e {
+                Event::Command(cmd) if cmd.starts_with(&[0x02, 0x14]) => Some(cmd.clone()),
+                _ => None,
+            })
+            .unwrap()
+    };
+    assert_eq!(duty_cycle(1441, 1319), [0x02, 0x14, 0, 0x02, 0xE2, 0, 0x02, 0xA3, 0]);
+    // The largest units fit the radio's 24 bits.
+    assert_eq!(
+        duty_cycle(0xFF_FFFF, 0xFF_FFFF),
+        [0x02, 0x14, 0x83, 0x12, 0x6F, 0x83, 0x12, 0x6E, 0]
+    );
+}
+
+#[test]
+fn standby_wakes_a_radio_asleep_between_duty_cycled_windows() {
+    let chip = Rc::new(RefCell::new(Chip::default()));
+    let mut lora = ready(LoRa::new(fixture(chip.clone()), false, Delay)).unwrap();
+    let modulation = lora
+        .create_modulation_params(SpreadingFactor::_10, Bandwidth::_500KHz, CodingRate::_4_5, 917_500_000)
+        .unwrap();
+    let packet = lora
+        .create_rx_packet_params(32, false, 255, true, false, &modulation)
+        .unwrap();
+    let duty_cycle = RxMode::DutyCycle(DutyCycleParams {
+        rx_time: 1441,
+        sleep_time: 1319,
+    });
+    ready(lora.prepare_for_rx(duty_cycle, &modulation, &packet)).unwrap();
+    ready(lora.start_rx()).unwrap();
+    {
+        let mut chip = chip.borrow_mut();
+        chip.mode = Mode::Sleeping;
+        chip.events.clear();
+    }
+    ready(lora.enter_standby()).unwrap();
+    assert_eq!(chip.borrow().mode, Mode::Standby);
+    assert_eq!(chip.borrow().events[0], Event::Wake);
+}

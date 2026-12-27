@@ -103,12 +103,12 @@ impl RfSwitchConfig {
     pub const fn legacy_dio2_as_rf_switch() -> Self {
         Self {
             standby: 0x00,
-            rx:      0x01,
-            tx:      0x02,
-            tx_hp:   0x02,
-            tx_hf:   0x00,
-            gnss:    0x00,
-            wifi:    0x00,
+            rx: 0x01,
+            tx: 0x02,
+            tx_hp: 0x02,
+            tx_hf: 0x00,
+            gnss: 0x00,
+            wifi: 0x00,
         }
     }
 
@@ -120,17 +120,18 @@ impl RfSwitchConfig {
         // anywhere in the mode table. The per-mode masks are fixed-position
         // bitfields (bit 0 = DIO5 .. bit 3 = DIO8), so the correct enable set
         // is the union of all configured mode masks, not a hardcoded 0x01.
-        let enable = (self.standby
-            | self.rx
-            | self.tx
-            | self.tx_hp
-            | self.tx_hf
-            | self.gnss
-            | self.wifi)
-            & 0x0F;
+        let enable = (self.standby | self.rx | self.tx | self.tx_hp | self.tx_hf | self.gnss | self.wifi) & 0x0F;
         [
-            op[0], op[1], enable,
-            self.standby, self.rx, self.tx, self.tx_hp, self.tx_hf, self.gnss, self.wifi,
+            op[0],
+            op[1],
+            enable,
+            self.standby,
+            self.rx,
+            self.tx,
+            self.tx_hp,
+            self.tx_hf,
+            self.gnss,
+            self.wifi,
         ]
     }
 }
@@ -512,7 +513,6 @@ where
                 Self::timeout_3(timeout),
             ];
             self.write_command(&cmd).await?;
-
         }
 
         // Match RadioLib's LR11x0 config path: calibrate all blocks with the
@@ -992,12 +992,17 @@ where
     /// # Arguments
     /// * `rx_period_rtc` - RX period in RTC steps (32.768 kHz)
     /// * `sleep_period_rtc` - Sleep period in RTC steps
-    /// * `rx_period_type` - Period type: 0 = from preamble detect, 1 = from RX start
+    /// * `mode` - How the radio listens during the RX period
+    ///
+    /// On detecting a preamble the radio replaces what is left of the RX period
+    /// with `2 * rx_period + sleep_period`. `StopTimeoutOnPreamble` has no
+    /// effect in this mode, so a preamble and header must fit in that time
+    /// (LR1121 user manual, 7.2.6).
     pub async fn set_rx_duty_cycle(
         &mut self,
         rx_period_rtc: u32,
         sleep_period_rtc: u32,
-        rx_period_type: u8,
+        mode: RxDutyCycleMode,
     ) -> Result<(), RadioError> {
         let opcode = RadioOpCode::SetRxDutyCycle.bytes();
         let cmd = [
@@ -1009,7 +1014,7 @@ where
             ((sleep_period_rtc >> 16) & 0xFF) as u8,
             ((sleep_period_rtc >> 8) & 0xFF) as u8,
             (sleep_period_rtc & 0xFF) as u8,
-            rx_period_type,
+            mode.value(),
         ];
         self.write_command(&cmd).await
     }
@@ -1425,6 +1430,13 @@ pub fn lr_fhss_get_hop_sequence_count(params: &LrFhssParams) -> u16 {
 }
 
 // Convert u8 sync word to single byte value for LR1110
+/// Convert [`DutyCycleParams`](crate::mod_params::DutyCycleParams) units of
+/// 15.625 µs to steps of the 32.768 kHz RTC: 64 steps to every 125 units.
+fn duty_cycle_units_to_rtc_steps(units: u32, round_up: bool) -> u32 {
+    let scaled = u64::from(units) * 64;
+    (if round_up { scaled.div_ceil(125) } else { scaled / 125 }) as u32
+}
+
 fn convert_sync_word(sync_word: u8) -> u8 {
     // LR1110 uses a simpler sync word format
     sync_word
@@ -1808,23 +1820,11 @@ where
 
         match rx_mode {
             RxMode::DutyCycle(args) => {
-                // Convert ms to RTC steps
-                let rx_time = (args.rx_time as u64 * 32768 / 1000) as u32;
-                let sleep_time = (args.sleep_time as u64 * 32768 / 1000) as u32;
-
-                let opcode = RadioOpCode::SetRxDutyCycle.bytes();
-                let cmd = [
-                    opcode[0],
-                    opcode[1],
-                    Self::timeout_1(rx_time),
-                    Self::timeout_2(rx_time),
-                    Self::timeout_3(rx_time),
-                    Self::timeout_1(sleep_time),
-                    Self::timeout_2(sleep_time),
-                    Self::timeout_3(sleep_time),
-                    0x00, // mode (0 = StandbyRC)
-                ];
-                self.write_command(&cmd).await
+                // Listen no shorter, and sleep no longer, than asked.
+                let rx_period = duty_cycle_units_to_rtc_steps(args.rx_time, true);
+                let sleep_period = duty_cycle_units_to_rtc_steps(args.sleep_time, false);
+                self.set_rx_duty_cycle(rx_period, sleep_period, RxDutyCycleMode::Rx)
+                    .await
             }
             RxMode::Single(_) | RxMode::Continuous => {
                 let timeout = if matches!(rx_mode, RxMode::Continuous) {

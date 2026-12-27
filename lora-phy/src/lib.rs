@@ -202,9 +202,13 @@ where
         Ok(())
     }
 
-    /// Place the LoRa physical layer in standby mode
+    /// Place the LoRa physical layer in standby mode, waking the radio first if
+    /// it is asleep or in a duty-cycled receive, where it may be
     pub async fn enter_standby(&mut self) -> Result<(), RadioError> {
-        self.radio_kind.set_standby().await
+        self.radio_kind.ensure_ready(self.radio_mode).await?;
+        self.radio_kind.set_standby().await?;
+        self.radio_mode = RadioMode::Standby;
+        Ok(())
     }
 
     /// Place the LoRa physical layer in low power mode, specifying cold or

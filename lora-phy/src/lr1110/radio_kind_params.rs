@@ -13,6 +13,24 @@ pub const LR1110_PLL_STEP_SHIFT: u32 = 14;
 /// Internal RTC frequency
 pub const LR1110_RTC_FREQ_HZ: u32 = 32768;
 
+/// How the radio listens during the RX period of a receive duty cycle
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt-03", derive(defmt::Format))]
+#[repr(u8)]
+pub enum RxDutyCycleMode {
+    /// Ordinary reception
+    Rx = 0x00,
+    /// Channel activity detection, with the parameters last set (LoRa only)
+    Cad = 0x01,
+}
+
+impl RxDutyCycleMode {
+    /// The value the command takes
+    pub const fn value(self) -> u8 {
+        self as u8
+    }
+}
+
 /// Packet types supported by LR1110
 #[derive(Clone, Copy, PartialEq)]
 #[allow(dead_code)]

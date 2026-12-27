@@ -203,12 +203,15 @@ impl PacketParams {
     }
 }
 
-/// Receive duty cycle parameters
+/// Receive duty cycle parameters: how long the radio listens, then sleeps, in
+/// each cycle. Both are in units of 15.625 µs, whatever the radio's own timer
+/// counts in, and at most `0xFF_FFFF`. Time the radio spends waking up is in
+/// neither.
 #[derive(Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "defmt-03", derive(defmt::Format))]
 pub struct DutyCycleParams {
-    /// receive interval
+    /// receive interval, in units of 15.625 µs
     pub rx_time: u32,
-    /// sleep interval
+    /// sleep interval, in units of 15.625 µs
     pub sleep_time: u32,
 }
