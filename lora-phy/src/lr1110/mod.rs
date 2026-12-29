@@ -172,6 +172,12 @@ where
         Self { intf, config }
     }
 
+    /// Set [`Config::rx_boost`], from the next receive or channel activity
+    /// detection on. Nothing is sent to the radio before then.
+    pub fn set_rx_boost(&mut self, on: bool) {
+        self.config.rx_boost = on;
+    }
+
     // =========================================================================
     // Low-level Command Execution Methods (for extension traits)
     // =========================================================================
@@ -1811,12 +1817,10 @@ where
         let preamble_cmd = [preamble_opcode[0], preamble_opcode[1], 0x00];
         self.write_command(&preamble_cmd).await?;
 
-        // Configure RX boost if enabled
-        if self.config.rx_boost {
-            let boost_opcode = RadioOpCode::SetRxBoosted.bytes();
-            let boost_cmd = [boost_opcode[0], boost_opcode[1], 0x01];
-            self.write_command(&boost_cmd).await?;
-        }
+        // Sent either way: the chip keeps the last setting it was given.
+        let boost_opcode = RadioOpCode::SetRxBoosted.bytes();
+        let boost_cmd = [boost_opcode[0], boost_opcode[1], self.config.rx_boost as u8];
+        self.write_command(&boost_cmd).await?;
 
         match rx_mode {
             RxMode::DutyCycle(args) => {
@@ -1895,12 +1899,10 @@ where
     async fn do_cad(&mut self, mdltn_params: &ModulationParams) -> Result<(), RadioError> {
         self.intf.iv.enable_rf_switch_rx().await?;
 
-        // Configure RX boost if enabled
-        if self.config.rx_boost {
-            let boost_opcode = RadioOpCode::SetRxBoosted.bytes();
-            let boost_cmd = [boost_opcode[0], boost_opcode[1], 0x01];
-            self.write_command(&boost_cmd).await?;
-        }
+        // Sent either way: the chip keeps the last setting it was given.
+        let boost_opcode = RadioOpCode::SetRxBoosted.bytes();
+        let boost_cmd = [boost_opcode[0], boost_opcode[1], self.config.rx_boost as u8];
+        self.write_command(&boost_cmd).await?;
 
         // Set CAD parameters.
         //

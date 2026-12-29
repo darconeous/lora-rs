@@ -96,6 +96,12 @@ where
         }
     }
 
+    /// Set [`Config::rx_boost`], from the next receive or channel activity
+    /// detection on. Nothing is sent to the radio before then.
+    pub fn set_rx_boost(&mut self, on: bool) {
+        self.config.rx_boost = on;
+    }
+
     // Utility functions
     async fn write_register(&mut self, register: Register, value: u8) -> Result<(), RadioError> {
         let write_buffer = [register.write_addr(), value];

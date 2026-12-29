@@ -81,6 +81,12 @@ where
         Self { intf, config }
     }
 
+    /// Set [`Config::rx_boost`], from the next receive or channel activity
+    /// detection on. Nothing is sent to the radio before then.
+    pub fn set_rx_boost(&mut self, on: bool) {
+        self.config.rx_boost = on;
+    }
+
     // Utility functions
     async fn add_register_to_retention_list(&mut self, register: Register) -> Result<(), RadioError> {
         let mut buffer = [0x00u8; (1 + (2 * MAX_NUMBER_REGS_IN_RETENTION)) as usize];
@@ -712,7 +718,7 @@ where
         self.intf.iv.enable_rf_switch_rx().await?;
 
         let mut rx_gain_final = 0x94u8;
-        // if Rx boosted, set max LNA gain, increase current by ~2mA for around ~3dB in sensitivity
+        // if Rx boosted, set max LNA gain: 0.7 mA more on DC-DC (1.3 mA on LDO) for around 3 dB of sensitivity
         if self.config.rx_boost {
             rx_gain_final = 0x96u8;
         }

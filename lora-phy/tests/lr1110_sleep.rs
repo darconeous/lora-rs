@@ -279,3 +279,31 @@ fn standby_wakes_a_radio_asleep_between_duty_cycled_windows() {
     assert_eq!(chip.borrow().mode, Mode::Standby);
     assert_eq!(chip.borrow().events[0], Event::Wake);
 }
+
+/// The radio keeps its last boost setting, so off has to be said too.
+#[test]
+fn a_receive_and_a_cad_each_say_whether_to_boost() {
+    let chip = Rc::new(RefCell::new(Chip::default()));
+    let mut radio = fixture(chip.clone());
+    let modulation = radio
+        .create_modulation_params(SpreadingFactor::_10, Bandwidth::_500KHz, CodingRate::_4_5, 917_500_000)
+        .unwrap();
+    let boosts = || {
+        let events = core::mem::take(&mut chip.borrow_mut().events);
+        events
+            .into_iter()
+            .filter_map(|e| match e {
+                Event::Command(cmd) if cmd.starts_with(&[0x02, 0x27]) => Some(cmd[2]),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    for on in [true, false, true] {
+        radio.set_rx_boost(on);
+        assert_eq!(boosts(), []);
+        ready(radio.do_rx(RxMode::Continuous)).unwrap();
+        assert_eq!(boosts(), [on as u8]);
+        ready(radio.do_cad(&modulation)).unwrap();
+        assert_eq!(boosts(), [on as u8]);
+    }
+}
